@@ -25,6 +25,8 @@ runners:
         service_account = "ci-builder"
         service_account_overwrite_allowed = "^ci-(builder|deployer)$"
         cpu_request = "250m"
+        cpu_limit = "1"
+        helper_cpu_limit = "200m"
         memory_request = "512Mi"
         memory_limit = "3Gi"
         helper_memory_limit = "256Mi"

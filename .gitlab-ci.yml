@@ -23,7 +23,7 @@ variables:
   HELM_IMAGE: alpine/helm:4.3.3
   FRONTEND_DIST_DIR: build
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Xmx768m"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Xmx768m"
   NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
   RELEASE_NAME: java-app
   K8S_NAMESPACE: java-app
