@@ -6,7 +6,7 @@ githubConfigUrl: https://github.com/OWNER/Java-app     # переопредел�
 githubConfigSecret: arc-github-secret                   # PAT или GitHub App, создаётся командой kubectl create secret
 runnerScaleSetName: arc-java-app                        # это значение пишется в runs-on
 minRunners: 0
-maxRunners: 3
+maxRunners: 2
 template:
   spec:
     serviceAccountName: ci-builder

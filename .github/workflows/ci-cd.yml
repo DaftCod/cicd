@@ -29,7 +29,7 @@ env:
   NODE_VERSION: "22"
   FRONTEND_DIST_DIR: build
   RELEASE_NAME: java-app
-  K8S_NAMESPACE: java-app
+  K8S_NAMESPACE: java-app-gh          # отдельное окружение: в java-app деплоит GitLab
 
 jobs:
   changes:
@@ -180,7 +180,7 @@ jobs:
     runs-on: arc-java-app-deploy          # раннер с SA ci-deployer
     environment:
       name: production
-      url: http://localhost:8080
+      url: http://localhost:8081
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -197,6 +197,7 @@ jobs:
           --namespace "$K8S_NAMESPACE"
           --set-string backend.image.ref="${{ needs.build-backend.outputs.image }}"
           --set-string frontend.image.ref="${{ needs.build-frontend.outputs.image }}"
+          --set frontend.nodePort=30081
           --set-string imagePullSecret.registry=ghcr.io
           --set-string imagePullSecret.username="${{ secrets.GHCR_PULL_USER }}"
           --set-string imagePullSecret.password="${{ secrets.GHCR_PULL_TOKEN }}"
