@@ -1,0 +1,195 @@
+name: ci-cd
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILDKIT_HOST: tcp://buildkitd.ci.svc.cluster.local:1234
+  HELM_VERSION: v4.3.3
+  JAVA_VERSION: "21"
+  NODE_VERSION: "22"
+  FRONTEND_DIST_DIR: dist
+  RELEASE_NAME: java-app
+  K8S_NAMESPACE: java-app
+
+jobs:
+  changes:
+    runs-on: arc-java-app
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          base: main
+          filters: |
+            backend:
+              - 'back-end/**'
+            frontend:
+              - 'front-end/**'
+
+  # ---------------- backend ----------------
+  compile-backend:
+    needs: changes
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.backend == 'true'
+    runs-on: arc-java-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+          cache-dependency-path: back-end/pom.xml
+      - name: Maven package
+        run: mvn -B -ntp -f back-end/pom.xml clean package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: back-end/target/*.jar
+          retention-days: 1
+
+  build-backend:
+    needs: compile-backend
+    runs-on: arc-java-app
+    outputs:
+      image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: back-end/target
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: remote
+          endpoint: ${{ env.BUILDKIT_HOST }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}-backend
+          tags: |
+            type=sha,format=short,prefix=,enable={{is_default_branch}}
+            type=sha,format=short,prefix={{branch}}-,enable=${{ github.ref_name != github.event.repository.default_branch }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: back-end
+          file: deploy/docker/backend.Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+  # ---------------- frontend ----------------
+  compile-frontend:
+    needs: changes
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.frontend == 'true'
+    runs-on: arc-java-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: front-end/package-lock.json
+      - name: npm ci
+        run: npm --prefix front-end ci
+      - name: npm run build
+        run: npm --prefix front-end run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: front-end/${{ env.FRONTEND_DIST_DIR }}/
+          retention-days: 1
+
+  build-frontend:
+    needs: compile-frontend
+    runs-on: arc-java-app
+    outputs:
+      image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: front-end/${{ env.FRONTEND_DIST_DIR }}
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: remote
+          endpoint: ${{ env.BUILDKIT_HOST }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}-frontend
+          tags: |
+            type=sha,format=short,prefix=,enable={{is_default_branch}}
+            type=sha,format=short,prefix={{branch}}-,enable=${{ github.ref_name != github.event.repository.default_branch }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: front-end
+          file: deploy/docker/frontend.Dockerfile
+          build-args: DIST_DIR=${{ env.FRONTEND_DIST_DIR }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  # ---------------- deploy ----------------
+  deploy:
+    needs: [build-backend, build-frontend]
+    if: github.ref == 'refs/heads/main'
+    runs-on: arc-java-app-deploy
+    environment:
+      name: production
+      url: http://localhost:8080
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: helm lint
+        run: helm lint deploy/helm/java-app
+      - name: helm upgrade --install
+        run: >
+          helm upgrade --install "$RELEASE_NAME" deploy/helm/java-app
+          --namespace "$K8S_NAMESPACE"
+          --set-string backend.image.ref="${{ needs.build-backend.outputs.image }}"
+          --set-string frontend.image.ref="${{ needs.build-frontend.outputs.image }}"
+          --set-string imagePullSecret.registry=ghcr.io
+          --set-string imagePullSecret.username="${{ secrets.GHCR_PULL_USER }}"
+          --set-string imagePullSecret.password="${{ secrets.GHCR_PULL_TOKEN }}"
+          --set-string postgresql.auth.password="${{ secrets.DB_PASSWORD }}"
+          --wait --timeout 10m
+          --rollback-on-failure
+          --history-max 10
+      - name: helm history
+        run: helm history "$RELEASE_NAME" --namespace "$K8S_NAMESPACE" --max 5
