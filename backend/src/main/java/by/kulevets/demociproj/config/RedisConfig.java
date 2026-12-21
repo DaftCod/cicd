@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.connection.RedisPassword;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -17,6 +18,9 @@ public class RedisConfig {
     @Value("${spring.data.redis.port}")
     private String redisPort;
 
+    // пусто = Redis без пароля (RedisPassword.of("") -> none)
+    @Value("${spring.data.redis.password:}")
+    private String redisPassword;
 
     @Bean
     public RedisTemplate<String, Object> redisTemplate() {
@@ -27,10 +31,11 @@ public class RedisConfig {
 
     @Bean
     RedisConnectionFactory jedisConnectionFactory() {
-        RedisStandaloneConfiguration config =  new RedisStandaloneConfiguration(
+        RedisStandaloneConfiguration config = new RedisStandaloneConfiguration(
                 redisHost,
                 Integer.parseInt(redisPort)
         );
+        config.setPassword(RedisPassword.of(redisPassword));
         return new JedisConnectionFactory(config);
     }
 
