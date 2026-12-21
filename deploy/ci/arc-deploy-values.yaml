@@ -1,3 +1,4 @@
+# Раннеры GitHub Actions для деплоя: SA ci-deployer с правами только в namespace java-app.
 githubConfigUrl: https://github.com/OWNER/Java-app
 githubConfigSecret: arc-github-secret
 runnerScaleSetName: arc-java-app-deploy

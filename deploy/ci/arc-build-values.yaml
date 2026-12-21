@@ -1,6 +1,10 @@
-githubConfigUrl: https://github.com/OWNER/Java-app
-githubConfigSecret: arc-github-secret
-runnerScaleSetName: arc-java-app
+# Раннеры GitHub Actions для сборки (без прав в Kubernetes API).
+# helm upgrade --install arc-java-app \
+#   oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
+#   -n ci -f deploy/ci/arc-build-values.yaml --set githubConfigUrl=https://github.com/<owner>/<repo>
+githubConfigUrl: https://github.com/OWNER/Java-app     # переопределяется флагом --set githubConfigUrl=...
+githubConfigSecret: arc-github-secret                   # PAT или GitHub App, создаётся командой kubectl create secret
+runnerScaleSetName: arc-java-app                        # это значение пишется в runs-on
 minRunners: 0
 maxRunners: 3
 template:

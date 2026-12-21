@@ -1,3 +1,10 @@
+# helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+#   -n monitoring -f deploy/monitoring/kube-prometheus-stack-values.yaml
+#
+# Состав: Prometheus Operator, Prometheus, Alertmanager, Grafana, node-exporter (метрики VM/нод),
+# kube-state-metrics, cAdvisor (встроен в kubelet). postgres-exporter идёт sidecar-ом в чарте приложения.
+
+# В kind компоненты control plane слушают только localhost — их цели были бы всегда down.
 kubeControllerManager: { enabled: false }
 kubeScheduler: { enabled: false }
 kubeEtcd: { enabled: false }
@@ -16,6 +23,7 @@ prometheus:
     nodePort: 30090
   prometheusSpec:
     retention: 7d
+    # подхватывать ServiceMonitor/PodMonitor/PrometheusRule из всех namespace, без метки release
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
@@ -30,9 +38,15 @@ prometheus:
             requests:
               storage: 10Gi
 
+# ---- cAdvisor: «починка» дашборда 14282 ----
+# Дашборд рассчитан на cAdvisor в Docker и группирует всё по метке name (имя контейнера).
+# В kubelet метка name — это ID контейнера в containerd (или пустая). Переписываем её в
+# "<namespace>/<pod>/<container>", а для сетевых метрик (они есть только на уровне пода) — в
+# "<namespace>/<pod>". Ряды уровня пода/cgroup без контейнера остаются без name и не задваиваются.
 kubelet:
   serviceMonitor:
     cAdvisorMetricRelabelings:
+      # --- стандартные правила чарта (снижение кардинальности) ---
       - sourceLabels: [__name__]
         action: drop
         regex: container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)
@@ -51,6 +65,7 @@ kubelet:
       - sourceLabels: [id, pod]
         action: drop
         regex: ".+;"
+      # --- метка name для дашборда 14282 ---
       - action: labeldrop
         regex: name
       - sourceLabels: [namespace, pod, container]
@@ -69,7 +84,7 @@ alertmanager:
 
 grafana:
   admin:
-    existingSecret: grafana-admin
+    existingSecret: grafana-admin        # создаётся командой kubectl create secret (шаг 3)
     userKey: admin-user
     passwordKey: admin-password
   service:
@@ -86,6 +101,12 @@ grafana:
       url: http://loki-gateway.monitoring.svc.cluster.local
       jsonData:
         maxLines: 2000
+  # ---- Дашборды 4701, 5373, 9628, 14282 ----
+  # Init-контейнеры скачивают JSON с grafana.com и исправляют его через sed (без скриптов):
+  #   * ${DS_PROMETHEUS} / ${DS_PROM} → uid источника данных "prometheus";
+  #   * 9628: панель памяти считала rate() от gauge process_*_memory_bytes → значение берётся напрямую;
+  #   * 4701: jetty_threads_config_max → tomcat_threads_config_max_threads (приложение на Tomcat).
+  # Остальные «починки» делаются метками в Prometheus (ServiceMonitor и cAdvisor relabeling выше).
   extraEmptyDirMounts:
     - name: java-app-dashboards
       mountPath: /var/lib/grafana/dashboards/java-app

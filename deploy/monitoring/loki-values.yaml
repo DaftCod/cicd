@@ -1,3 +1,5 @@
+# helm upgrade --install loki grafana/loki -n monitoring -f deploy/monitoring/loki-values.yaml
+# Учебный Loki: один под, файловое хранилище на PVC, хранение 7 дней.
 deploymentMode: SingleBinary
 loki:
   auth_enabled: false

@@ -1,5 +1,6 @@
 {{- $name := printf "%s-backend" .Release.Name }}
 {{- $b := .Values.backend }}
+{{- $mgmt := $b.managementBasePath }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,31 +47,56 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ $name }}
+          # Переменные, на которые ссылается application.properties (${...} без значений по умолчанию —
+          # без любой из них приложение не стартует)
           env:
             - name: SERVER_PORT
               value: {{ $b.port | quote }}
+            - name: DEBUG
+              value: {{ $b.debug | quote }}
             {{- if .Values.postgresql.enabled }}
-            - name: SPRING_DATASOURCE_URL
-              value: "jdbc:postgresql://{{ include "java-app.dbHost" . }}:5432/{{ .Values.postgresql.auth.database }}"
-            - name: SPRING_DATASOURCE_USERNAME
+            - name: POSTGRES_HOST
+              value: {{ include "java-app.dbHost" . | quote }}
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: {{ include "java-app.dbHost" . }}, key: database } }
+            - name: POSTGRES_USER
               valueFrom: { secretKeyRef: { name: {{ include "java-app.dbHost" . }}, key: username } }
-            - name: SPRING_DATASOURCE_PASSWORD
+            - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ include "java-app.dbHost" . }}, key: password } }
             {{- end }}
+            {{- if .Values.redis.enabled }}
+            - name: REDIS_HOST
+              value: {{ include "java-app.redisHost" . | quote }}
+            - name: REDIS_PORT
+              value: "6379"
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "java-app.redisHost" . }}, key: password } }
+            {{- end }}
+            # приложение само отправляет структурированные логи (FluentdUtils) в fluentd по протоколу forward
+            - name: FLUENTD_ENABLED
+              value: {{ $b.fluentd.enabled | quote }}
+            - name: FLUENTD_HOST
+              value: {{ $b.fluentd.host | quote }}
+            - name: FLUENTD_PORT
+              value: {{ $b.fluentd.port | quote }}
             {{- range $k, $v := $b.extraEnv }}
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
           startupProbe:
-            httpGet: { path: /actuator/health/liveness, port: http }
+            httpGet: { path: {{ printf "%s/health/liveness" $mgmt }}, port: http }
             periodSeconds: 5
-            failureThreshold: 36
+            failureThreshold: {{ $b.startupFailureThreshold }}
           livenessProbe:
-            httpGet: { path: /actuator/health/liveness, port: http }
+            httpGet: { path: {{ printf "%s/health/liveness" $mgmt }}, port: http }
             periodSeconds: 10
+            timeoutSeconds: 3
           readinessProbe:
-            httpGet: { path: /actuator/health/readiness, port: http }
+            httpGet: { path: {{ printf "%s/health/readiness" $mgmt }}, port: http }
             periodSeconds: 5
+            timeoutSeconds: 3
           lifecycle:
             preStop:
               exec:
@@ -107,8 +133,10 @@ spec:
       app.kubernetes.io/part-of: {{ .Release.Name }}
   endpoints:
     - port: http
-      path: {{ $b.metrics.path }}
+      path: {{ printf "%s/prometheus" $mgmt }}
       interval: {{ .Values.serviceMonitor.interval }}
+      # Метка application на ЦЕЛИ: попадает и в метрики приложения, и в синтетическую метрику up,
+      # на которой строится переменная instance дашборда 5373.
       relabelings:
         - targetLabel: application
           replacement: {{ $b.metrics.applicationName }}

@@ -1,3 +1,12 @@
+# CI/CD для GitHub Actions на self-hosted раннерах ARC в кластере kind.
+#
+#   push в main            → compile + build обоих образов (тег = короткий SHA) + deploy
+#   push в другую ветку    → compile + build только изменённых компонентов
+#                            (backend/ или frontend/ относительно main), тег <ветка>-<sha>, без deploy
+#
+# Секреты репозитория (Settings → Secrets and variables → Actions):
+#   GHCR_PULL_USER, GHCR_PULL_TOKEN — пользователь и PAT (classic) со scope read:packages для pull кластером
+#   DB_PASSWORD, REDIS_PASSWORD (необязательно) — пароли PostgreSQL и Redis
 name: ci-cd
 
 on:
@@ -18,7 +27,7 @@ env:
   HELM_VERSION: v4.3.3
   JAVA_VERSION: "21"
   NODE_VERSION: "22"
-  FRONTEND_DIST_DIR: dist
+  FRONTEND_DIST_DIR: build
   RELEASE_NAME: java-app
   K8S_NAMESPACE: java-app
 
@@ -38,9 +47,9 @@ jobs:
           base: main
           filters: |
             backend:
-              - 'back-end/**'
+              - 'backend/**'
             frontend:
-              - 'front-end/**'
+              - 'frontend/**'
 
   # ---------------- backend ----------------
   compile-backend:
@@ -53,14 +62,18 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-          cache: maven
-          cache-dependency-path: back-end/pom.xml
-      - name: Maven package
-        run: mvn -B -ntp -f back-end/pom.xml clean package
+          cache: gradle
+          cache-dependency-path: |
+            backend/*.gradle*
+            backend/gradle/wrapper/gradle-wrapper.properties
+      # @SpringBootTest требует PostgreSQL и Redis, поэтому сборка без тестов (как в backend/Dockerfile)
+      - name: Gradle bootJar
+        working-directory: backend
+        run: sh gradlew bootJar -x test --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: backend-jar
-          path: back-end/target/*.jar
+          path: backend/build/libs/*.jar
           retention-days: 1
 
   build-backend:
@@ -73,7 +86,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: backend-jar
-          path: back-end/target
+          path: backend/build/libs
       - uses: docker/setup-buildx-action@v3
         with:
           driver: remote
@@ -86,13 +99,13 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}-backend
+          images: ghcr.io/${{ github.repository }}-backend     # metadata-action сам приводит к нижнему регистру
           tags: |
             type=sha,format=short,prefix=,enable={{is_default_branch}}
             type=sha,format=short,prefix={{branch}}-,enable=${{ github.ref_name != github.event.repository.default_branch }}
       - uses: docker/build-push-action@v6
         with:
-          context: back-end
+          context: backend
           file: deploy/docker/backend.Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -111,15 +124,15 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: front-end/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - name: npm ci
-        run: npm --prefix front-end ci
+        run: npm --prefix frontend ci
       - name: npm run build
-        run: npm --prefix front-end run build
+        run: npm --prefix frontend run build
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
-          path: front-end/${{ env.FRONTEND_DIST_DIR }}/
+          path: frontend/${{ env.FRONTEND_DIST_DIR }}/
           retention-days: 1
 
   build-frontend:
@@ -132,7 +145,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
-          path: front-end/${{ env.FRONTEND_DIST_DIR }}
+          path: frontend/${{ env.FRONTEND_DIST_DIR }}
       - uses: docker/setup-buildx-action@v3
         with:
           driver: remote
@@ -151,7 +164,7 @@ jobs:
             type=sha,format=short,prefix={{branch}}-,enable=${{ github.ref_name != github.event.repository.default_branch }}
       - uses: docker/build-push-action@v6
         with:
-          context: front-end
+          context: frontend
           file: deploy/docker/frontend.Dockerfile
           build-args: DIST_DIR=${{ env.FRONTEND_DIST_DIR }}
           push: true
@@ -160,11 +173,11 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
-  # ---------------- deploy ----------------
+  # ---------------- deploy (только main) ----------------
   deploy:
     needs: [build-backend, build-frontend]
     if: github.ref == 'refs/heads/main'
-    runs-on: arc-java-app-deploy
+    runs-on: arc-java-app-deploy          # раннер с SA ci-deployer
     environment:
       name: production
       url: http://localhost:8080
@@ -188,7 +201,8 @@ jobs:
           --set-string imagePullSecret.username="${{ secrets.GHCR_PULL_USER }}"
           --set-string imagePullSecret.password="${{ secrets.GHCR_PULL_TOKEN }}"
           --set-string postgresql.auth.password="${{ secrets.DB_PASSWORD }}"
-          --wait --timeout 10m
+          --set-string redis.password="${{ secrets.REDIS_PASSWORD }}"
+          --wait --timeout 15m
           --rollback-on-failure
           --history-max 10
       - name: helm history

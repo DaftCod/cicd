@@ -1,3 +1,9 @@
+# Настройка Elasticsearch и Kibana декларативно (вместо скрипта):
+#   ConfigMap es-bootstrap  — политика хранения и шаблоны индексов (JSON)
+#   Job es-kibana-bootstrap — init-контейнеры curl по очереди применяют их через API,
+#                             затем импортируют в Kibana data views, визуализации и дашборды
+# Kubernetes сам подставляет $(ES_PASSWORD) в аргументы — shell не нужен.
+# Применять ДО fluentd, чтобы индексы сразу создавались с правильными маппингами.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -150,6 +156,7 @@ spec:
         - name: kibana-import
           image: curlimages/curl:8.11.1
           env: *es_env
+          # импорт data views, визуализаций Lens, сохранённых поисков и дашбордов
           args: ["--fail-with-body", "-sS", "--retry", "60", "--retry-all-errors", "--retry-delay", "10",
                  "-u", "elastic:$(ES_PASSWORD)", "-H", "kbn-xsrf: true",
                  "-X", "POST", "http://logs-kb-http.logging.svc:5601/api/saved_objects/_import?overwrite=true",

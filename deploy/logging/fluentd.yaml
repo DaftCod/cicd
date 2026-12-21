@@ -1,0 +1,367 @@
+# Fluentd DaemonSet: читает логи контейнеров с каждой ноды, разбирает и пишет в Elasticsearch
+# в три индекса:
+#   java-app-YYYY.MM.DD        — логи backend (Spring Boot), разобраны по полям, стек-трейсы склеены
+#   nginx-YYYY.MM.DD           — access (JSON) и error логи nginx из frontend
+#   k8s-containers-YYYY.MM.DD  — все остальные контейнеры кластера
+# Дополнительно принимает forward-протокол на 24224 (если backend пишет в fluentd через appender).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluentd
+  namespace: logging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fluentd
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fluentd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fluentd
+subjects:
+  - kind: ServiceAccount
+    name: fluentd
+    namespace: logging
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluentd-config
+  namespace: logging
+data:
+  fluent.conf: |
+    <system>
+      log_level info
+    </system>
+
+    # ================= ИСТОЧНИКИ =================
+    # Формат строки CRI (containerd): "<время> <stdout|stderr> <F|P> <сообщение>"
+    <source>
+      @type tail
+      @id in_backend
+      @label @JAVA_RAW
+      path /var/log/containers/*_java-app_backend-*.log
+      pos_file /var/lib/fluentd/backend.pos
+      tag java.*
+      read_from_head true
+      follow_inodes true
+      <parse>
+        @type regexp
+        expression /^(?<time>\S+) (?<stream>stdout|stderr) (?<logtag>[FP]) (?<log>.*)$/
+        time_format %Y-%m-%dT%H:%M:%S.%N%:z
+      </parse>
+    </source>
+
+    <source>
+      @type tail
+      @id in_nginx
+      @label @NGINX
+      path /var/log/containers/*_java-app_frontend-*.log
+      pos_file /var/lib/fluentd/nginx.pos
+      tag nginx.*
+      read_from_head true
+      follow_inodes true
+      <parse>
+        @type regexp
+        expression /^(?<time>\S+) (?<stream>stdout|stderr) (?<logtag>[FP]) (?<log>.*)$/
+        time_format %Y-%m-%dT%H:%M:%S.%N%:z
+      </parse>
+    </source>
+
+    <source>
+      @type tail
+      @id in_containers
+      @label @KUBE
+      path /var/log/containers/*.log
+      exclude_path ["/var/log/containers/*_java-app_backend-*.log", "/var/log/containers/*_java-app_frontend-*.log", "/var/log/containers/fluentd-*_logging_*.log"]
+      pos_file /var/lib/fluentd/containers.pos
+      tag kube.*
+      read_from_head true
+      follow_inodes true
+      <parse>
+        @type regexp
+        expression /^(?<time>\S+) (?<stream>stdout|stderr) (?<logtag>[FP]) (?<log>.*)$/
+        time_format %Y-%m-%dT%H:%M:%S.%N%:z
+      </parse>
+    </source>
+
+    # Логи, которые backend отправляет сам (fluent-logger / logback appender) на fluentd.logging:24224
+    <source>
+      @type forward
+      @id in_forward
+      @label @JAVA_FORWARD
+      bind 0.0.0.0
+      port 24224
+    </source>
+
+    # ================= JAVA (backend) =================
+    <label @JAVA_RAW>
+      # склеиваем многострочные записи (стек-трейсы): новая запись начинается с даты
+      <filter java.**>
+        @type concat
+        key log
+        multiline_start_regexp /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/
+        separator "\n"
+        flush_interval 5
+        timeout_label @JAVA
+      </filter>
+      <match java.**>
+        @type relabel
+        @label @JAVA
+      </match>
+    </label>
+
+    <label @JAVA>
+      <filter java.**>
+        @type kubernetes_metadata
+        skip_container_metadata true
+        skip_master_url true
+        skip_namespace_metadata true
+      </filter>
+      # Spring Boot: "2026-12-20T02:45:00.123Z  INFO 1 --- [app] [thread] logger : message"
+      # (поддерживаются форматы Boot 2.x/3.x, с именем приложения и без)
+      <filter java.**>
+        @type parser
+        key_name log
+        reserve_data true
+        reserve_time true
+        remove_key_name_field true
+        emit_invalid_record_to_error false
+        <parse>
+          @type regexp
+          expression /\A(?<timestamp>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}[.,]\d{3}(?:Z|[+-]\d{2}:?\d{2})?)\s+(?<level>[A-Z]+)\s+(?<pid>\d+)\s+---\s+(?:\[(?<app>[^\]]*)\]\s+)?\[\s*(?<thread>[^\]]*?)\s*\]\s+(?<logger>\S+)\s*:\s(?<message>.*)\z/m
+        </parse>
+      </filter>
+      <filter java.**>
+        @type record_transformer
+        enable_ruby true
+        auto_typecast true
+        <record>
+          log_type java
+          exception_class ${record["message"].to_s[/^\s*([\w.$]+(?:Exception|Error))\b/, 1]}
+          has_stacktrace ${record["message"].to_s.include?("\n\tat ")}
+          source stdout
+          index_prefix java-app
+        </record>
+        remove_keys logtag,pid
+      </filter>
+      <match java.**>
+        @type relabel
+        @label @ES
+      </match>
+    </label>
+
+    <label @JAVA_FORWARD>
+      <filter **>
+        @type record_transformer
+        <record>
+          log_type java
+          source forward
+          index_prefix java-app
+        </record>
+      </filter>
+      <match **>
+        @type relabel
+        @label @ES
+      </match>
+    </label>
+
+    # ================= NGINX (frontend) =================
+    <label @NGINX>
+      <filter nginx.**>
+        @type kubernetes_metadata
+        skip_container_metadata true
+        skip_master_url true
+        skip_namespace_metadata true
+      </filter>
+      # access log — JSON (формат json_access задан в ConfigMap nginx чарта)
+      <filter nginx.**>
+        @type parser
+        key_name log
+        reserve_data true
+        remove_key_name_field true
+        emit_invalid_record_to_error false
+        <parse>
+          @type json
+          time_key time
+          time_format %Y-%m-%dT%H:%M:%S%:z
+          keep_time_key true
+        </parse>
+      </filter>
+      # error log: "2026/12/20 02:45:03 [error] 29#29: *1 connect() failed ..."
+      <filter nginx.**>
+        @type parser
+        key_name log
+        reserve_data true
+        reserve_time true
+        remove_key_name_field true
+        emit_invalid_record_to_error false
+        <parse>
+          @type regexp
+          expression /\A(?<err_time>\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}) \[(?<level>\w+)\] (?<nginx_pid>\d+)#(?<nginx_tid>\d+): (?<message>.*)\z/m
+        </parse>
+      </filter>
+      <filter nginx.**>
+        @type record_transformer
+        enable_ruby true
+        auto_typecast true
+        <record>
+          log_type nginx
+          log_kind ${record.key?("status") ? "access" : (record.key?("err_time") ? "error" : "other")}
+          upstream_response_time ${v = record["upstream_response_time"].to_s; v =~ /\A\d+(\.\d+)?\z/ ? v.to_f : nil}
+          status_class ${record["status"] ? (record["status"].to_i / 100).to_s + "xx" : nil}
+          index_prefix nginx
+        </record>
+        remove_keys logtag,err_time
+      </filter>
+      <match nginx.**>
+        @type relabel
+        @label @ES
+      </match>
+    </label>
+
+    # ================= ОСТАЛЬНЫЕ КОНТЕЙНЕРЫ =================
+    <label @KUBE>
+      <filter kube.**>
+        @type kubernetes_metadata
+        skip_container_metadata true
+        skip_master_url true
+      </filter>
+      <filter kube.**>
+        @type record_transformer
+        <record>
+          log_type container
+          index_prefix k8s-containers
+        </record>
+        remove_keys logtag
+      </filter>
+      <match kube.**>
+        @type relabel
+        @label @ES
+      </match>
+    </label>
+
+    # ================= ВЫВОД В ELASTICSEARCH =================
+    # Имя индекса = <index_prefix>-YYYY.MM.DD; index_prefix выставлен в каждом конвейере выше.
+    <label @ES>
+      <match **>
+        @type elasticsearch
+        @id out_es
+        host "#{ENV['ES_HOST']}"
+        port 9200
+        scheme https
+        ssl_verify true
+        ca_file /etc/fluentd/es-ca/ca.crt
+        user "#{ENV['ES_USER']}"
+        password "#{ENV['ES_PASSWORD']}"
+        suppress_type_name true
+        logstash_format true
+        logstash_prefix ${index_prefix}
+        logstash_dateformat %Y.%m.%d
+        remove_keys index_prefix
+        include_tag_key true
+        tag_key fluentd_tag
+        reconnect_on_error true
+        reload_on_failure true
+        reload_connections false
+        request_timeout 30s
+        <buffer index_prefix>
+          @type file
+          path /var/lib/fluentd/buffer/es
+          flush_mode interval
+          flush_interval 5s
+          flush_thread_count 2
+          chunk_limit_size 8MB
+          total_limit_size 1GB
+          overflow_action drop_oldest_chunk
+          retry_type exponential_backoff
+          retry_max_interval 30
+          retry_forever true
+        </buffer>
+      </match>
+    </label>
+
+    # служебные логи самого fluentd — в stdout пода
+    <label @FLUENT_LOG>
+      <match fluent.**>
+        @type stdout
+      </match>
+    </label>
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluentd
+  namespace: logging
+  labels: { app: fluentd }
+spec:
+  selector:
+    matchLabels: { app: fluentd }
+  template:
+    metadata:
+      labels: { app: fluentd }
+    spec:
+      serviceAccountName: fluentd
+      tolerations:
+        - operator: Exists             # в том числе control-plane нода
+      containers:
+        - name: fluentd
+          image: fluent/fluentd-kubernetes-daemonset:v1.20.1-debian-elasticsearch8-1.1
+          securityContext:
+            runAsUser: 0                 # чтение логов ноды
+          env:
+            - name: ES_HOST
+              value: logs-es-http.logging.svc
+            - name: ES_USER
+              value: elastic
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: logs-es-elastic-user, key: elastic }
+          ports:
+            - name: forward
+              containerPort: 24224
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - name: config
+              mountPath: /fluentd/etc/fluent.conf
+              subPath: fluent.conf
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/fluentd
+            - name: es-ca
+              mountPath: /etc/fluentd/es-ca
+              readOnly: true
+      volumes:
+        - name: config
+          configMap: { name: fluentd-config }
+        - name: varlog
+          hostPath: { path: /var/log }
+        - name: state
+          hostPath: { path: /var/lib/fluentd, type: DirectoryOrCreate }   # позиции чтения и буфер переживают рестарт
+        - name: es-ca
+          secret: { secretName: logs-es-http-certs-public }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fluentd
+  namespace: logging
+spec:
+  selector: { app: fluentd }
+  ports:
+    - name: forward
+      port: 24224
+      targetPort: forward

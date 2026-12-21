@@ -1,15 +1,18 @@
-gitlabUrl: https://gitlab.com/
+# helm upgrade --install gitlab-runner gitlab/gitlab-runner -n ci -f deploy/ci/gitlab-runner-values.yaml
+# Токен раннера (glrt-...) создаётся в GitLab: Settings → CI/CD → Runners → New project runner
+# (тег: k8s-kind). Он хранится в Secret gitlab-runner-secret, создаётся командой kubectl create secret.
+gitlabUrl: https://gitlab.com/          # или адрес вашего self-hosted GitLab
 concurrent: 4
 checkInterval: 5
 
 rbac:
-  create: true
+  create: true                          # права раннера создавать поды джобов в namespace ci
 
 serviceAccount:
   create: true
 
 runners:
-  secret: gitlab-runner-secret
+  secret: gitlab-runner-secret          # ключи runner-token и runner-registration-token (пустой)
   config: |
     [[runners]]
       name = "kind-k8s-executor"
@@ -17,6 +20,8 @@ runners:
       [runners.kubernetes]
         namespace = "ci"
         image = "alpine:3.22"
+        # по умолчанию джобы работают от SA без прав в API,
+        # деплой-джоба переключается на ci-deployer переменной KUBERNETES_SERVICE_ACCOUNT_OVERWRITE
         service_account = "ci-builder"
         service_account_overwrite_allowed = "^ci-(builder|deployer)$"
         cpu_request = "250m"

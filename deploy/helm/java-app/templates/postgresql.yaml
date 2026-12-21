@@ -8,11 +8,11 @@ metadata:
   labels:
     {{- include "java-app.labels" . | nindent 4 }}
   annotations:
-    helm.sh/resource-policy: keep
+    helm.sh/resource-policy: keep        # не терять пароль при helm uninstall
 type: Opaque
 stringData:
   username: {{ $pg.auth.username | quote }}
-  password: {{ include "java-app.dbPassword" . | quote }}
+  password: {{ include "java-app.password" (dict "ctx" . "secret" $name "value" $pg.auth.password) | quote }}
   database: {{ $pg.auth.database | quote }}
 ---
 apiVersion: v1
@@ -130,6 +130,7 @@ spec:
   endpoints:
     - port: metrics
       interval: {{ .Values.serviceMonitor.interval }}
+      # Дашборд 9628 строит переменные namespace/release из этих меток.
       relabelings:
         - sourceLabels: [__meta_kubernetes_namespace]
           targetLabel: kubernetes_namespace

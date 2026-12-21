@@ -1,32 +1,42 @@
+# Секрет для pull образов из приватного реестра (заполняется пайплайном)
 imagePullSecret:
   create: true
-  registry: ""
+  registry: ""        # registry.gitlab.com | ghcr.io
   username: ""
   password: ""
 
 backend:
-  replicas: 2
+  replicas: 1         # хост 2 CPU / 5 ГБ; при достатке ресурсов — 2
   image:
-    ref: ""
-    repository: ""
+    ref: ""           # полная ссылка на образ (имеет приоритет), напр. ghcr.io/owner/cicd-backend:a1b2c3d
+    repository: ""    # registry.gitlab.com/daftcod1/cicd/backend
     tag: ""
-  port: 8080
+  port: 8080                     # SERVER_PORT приложения
+  managementBasePath: /manage    # management.endpoints.web.base-path из application.properties
+  startupFailureThreshold: 60    # 60 × 5 с = до 5 минут на старт Spring Boot + Hibernate
+  debug: "false"                 # DEBUG
+  fluentd:
+    enabled: "true"              # FLUENTD_ENABLED
+    host: fluentd.logging.svc.cluster.local
+    port: "24224"
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 1Gi }
   metrics:
     enabled: true
-    path: /actuator/prometheus
+    # значение метки application, которую ждут дашборды 4701 и 5373
     applicationName: java-app-backend
+  # дополнительные переменные окружения
   extraEnv: {}
 
 frontend:
-  replicas: 2
+  replicas: 1
   image:
     ref: ""
     repository: ""
     tag: ""
   nodePort: 30080
+  # location, который nginx проксирует в backend (frontend ходит на /api/v1/...)
   apiLocation: /api/
   resources:
     requests: { cpu: 50m, memory: 64Mi }
@@ -34,14 +44,16 @@ frontend:
 
 postgresql:
   enabled: true
+  # 16, а не 17 как в docker-compose: в PostgreSQL 17 статистика checkpoint переехала
+  # в pg_stat_checkpointer, и часть панелей дашборда 9628 остаётся пустой
   image: postgres:16-alpine
   auth:
     database: app
     username: app
-    password: ""
+    password: ""      # пусто → берётся из существующего Secret или генерируется
   storage:
     size: 2Gi
-    storageClassName: ""
+    storageClassName: ""   # "" → StorageClass по умолчанию (standard в kind)
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
@@ -49,6 +61,18 @@ postgresql:
     enabled: true
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
 
-serviceMonitor:
+redis:
   enabled: true
-  interval: 15s
+  image: redis:7-alpine
+  password: ""        # пусто → берётся из существующего Secret или генерируется
+  storage:
+    size: 1Gi
+    storageClassName: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+serviceMonitor:
+  # ServiceMonitor CRD ставится kube-prometheus-stack; без него выключите
+  enabled: true
+  interval: 30s

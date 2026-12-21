@@ -1,15 +1,19 @@
+# helm upgrade --install promtail grafana/promtail -n monitoring -f deploy/monitoring/promtail-values.yaml
+# DaemonSet: читает /var/log/pods на каждой ноде, добавляет метки namespace/pod/container/app.
 config:
   clients:
     - url: http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push
   snippets:
     pipelineStages:
       - cri: {}
+      # JSON-логи nginx: вынести status и method в метки для быстрых фильтров
       - match:
           selector: '{container="frontend"}'
           stages:
             - json:
                 expressions: { status: status, method: method }
             - labels: { status: "", method: "" }
+      # Spring Boot: уровень логирования в метку level
       - match:
           selector: '{container="backend"}'
           stages:

@@ -1,3 +1,13 @@
+# CI/CD для GitLab: компиляция → сборка образов (BuildKit в кластере) → деплой Helm-ом.
+#
+#   push в main                → compile + build обоих образов (тег = короткий SHA) + deploy
+#   push в другую ветку        → compile + build только изменённых компонентов
+#                                (backend/ или frontend/ относительно main), тег <ветка>-<sha>, без deploy
+#
+# Переменные проекта (Settings → CI/CD → Variables, Masked + Protected):
+#   REGISTRY_PULL_USER / REGISTRY_PULL_PASSWORD — Deploy token со scope read_registry (pull образов кластером)
+#   DB_PASSWORD, REDIS_PASSWORD (необязательно) — пароли; если пусты, генерируются при первой установке
+
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH
@@ -11,8 +21,9 @@ variables:
   BUILDKIT_HOST: tcp://buildkitd.ci.svc.cluster.local:1234
   DOCKER_IMAGE: docker:28-cli
   HELM_IMAGE: alpine/helm:4.3.3
-  FRONTEND_DIST_DIR: dist
-  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  FRONTEND_DIST_DIR: build
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Xmx768m"
   NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
   RELEASE_NAME: java-app
   K8S_NAMESPACE: java-app
@@ -21,12 +32,13 @@ default:
   tags: [k8s-kind]
   interruptible: true
 
+# ---------- правила запуска (тег образа задаётся прямо в правиле) ----------
 .backend_rules:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       variables: { IMAGE_TAG: $CI_COMMIT_SHORT_SHA }
     - changes:
-        paths: ["back-end/**/*"]
+        paths: ["backend/**/*"]
         compare_to: refs/heads/main
       variables: { IMAGE_TAG: "$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA" }
 
@@ -35,27 +47,28 @@ default:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       variables: { IMAGE_TAG: $CI_COMMIT_SHORT_SHA }
     - changes:
-        paths: ["front-end/**/*"]
+        paths: ["frontend/**/*"]
         compare_to: refs/heads/main
       variables: { IMAGE_TAG: "$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA" }
 
 # ---------- compile ----------
+# Тест DemoCiProjApplicationTests (@SpringBootTest) поднимает весь контекст и требует PostgreSQL,
+# Redis и переменные окружения, поэтому сборка идёт с -x test (как в backend/Dockerfile проекта).
 compile:backend:
   stage: compile
   extends: .backend_rules
-  image: maven:3.9-eclipse-temurin-21
+  image: eclipse-temurin:21-jdk
   cache:
     key:
-      files: [back-end/pom.xml]
-    paths: [.m2/repository]
+      files: [backend/build.gradle, backend/gradle/wrapper/gradle-wrapper.properties]
+    paths: [.gradle/caches, .gradle/wrapper]
   script:
-    - mvn -B -ntp -f back-end/pom.xml clean package
+    - cd backend
+    - sh gradlew bootJar -x test
   artifacts:
     expire_in: 1 day
     paths:
-      - back-end/target/*.jar
-    reports:
-      junit: back-end/target/surefire-reports/TEST-*.xml
+      - backend/build/libs/*.jar
 
 compile:frontend:
   stage: compile
@@ -63,17 +76,17 @@ compile:frontend:
   image: node:22-alpine
   cache:
     key:
-      files: [front-end/package-lock.json]
+      files: [frontend/package-lock.json]
     paths: [.npm]
   script:
-    - npm --prefix front-end ci
-    - npm --prefix front-end run build
+    - npm --prefix frontend ci
+    - npm --prefix frontend run build
   artifacts:
     expire_in: 1 day
     paths:
-      - front-end/$FRONTEND_DIST_DIR/
+      - frontend/$FRONTEND_DIST_DIR/
 
-# ---------- build ---------
+# ---------- build: docker buildx с удалённым BuildKit, push в GitLab Container Registry ----------
 .buildx:
   stage: build
   image:
@@ -88,7 +101,7 @@ build:backend:
   needs: [compile:backend]
   script:
     - >
-      docker buildx build back-end
+      docker buildx build backend
       --file deploy/docker/backend.Dockerfile
       --tag "$BACKEND_IMAGE:$IMAGE_TAG"
       --cache-from "type=registry,ref=$BACKEND_IMAGE:buildcache"
@@ -100,7 +113,7 @@ build:frontend:
   needs: [compile:frontend]
   script:
     - >
-      docker buildx build front-end
+      docker buildx build frontend
       --file deploy/docker/frontend.Dockerfile
       --build-arg "DIST_DIR=$FRONTEND_DIST_DIR"
       --tag "$FRONTEND_IMAGE:$IMAGE_TAG"
@@ -108,7 +121,7 @@ build:frontend:
       --cache-to "type=registry,ref=$FRONTEND_IMAGE:buildcache,mode=max"
       --push
 
-# ---------- deploy ----------
+# ---------- deploy (только main) ----------
 deploy:
   stage: deploy
   image:
@@ -118,8 +131,8 @@ deploy:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
-    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: ci-deployer
-  resource_group: production
+    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: ci-deployer   # SA с правами только в namespace java-app
+  resource_group: production                            # деплои не идут параллельно
   environment:
     name: production
     url: http://localhost:8080
@@ -136,7 +149,8 @@ deploy:
       --set-string imagePullSecret.username="$REGISTRY_PULL_USER"
       --set-string imagePullSecret.password="$REGISTRY_PULL_PASSWORD"
       --set-string postgresql.auth.password="$DB_PASSWORD"
-      --wait --timeout 10m
+      --set-string redis.password="$REDIS_PASSWORD"
+      --wait --timeout 15m
       --rollback-on-failure
       --history-max 10
     - helm history "$RELEASE_NAME" --namespace "$K8S_NAMESPACE" --max 5
