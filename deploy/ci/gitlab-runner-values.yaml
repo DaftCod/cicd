@@ -28,6 +28,6 @@ runners:
         cpu_limit = "1"
         helper_cpu_limit = "200m"
         memory_request = "512Mi"
-        memory_limit = "3Gi"
+        memory_limit = "2Gi"
         helper_memory_limit = "256Mi"
         poll_timeout = 600
