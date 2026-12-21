@@ -1,0 +1,26 @@
+gitlabUrl: https://gitlab.com/
+concurrent: 4
+checkInterval: 5
+
+rbac:
+  create: true
+
+serviceAccount:
+  create: true
+
+runners:
+  secret: gitlab-runner-secret
+  config: |
+    [[runners]]
+      name = "kind-k8s-executor"
+      executor = "kubernetes"
+      [runners.kubernetes]
+        namespace = "ci"
+        image = "alpine:3.22"
+        service_account = "ci-builder"
+        service_account_overwrite_allowed = "^ci-(builder|deployer)$"
+        cpu_request = "250m"
+        memory_request = "512Mi"
+        memory_limit = "3Gi"
+        helper_memory_limit = "256Mi"
+        poll_timeout = 600

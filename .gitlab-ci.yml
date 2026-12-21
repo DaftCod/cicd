@@ -1,239 +1,142 @@
-# .gitlab-ci.yml
-
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
 
-stages:
-  - lint
-  - test
-  - build
-  - verify
-  - release
-  - deploy
+stages: [compile, build, deploy]
 
-nginx-lint:
-  stage: lint
-  image:
-    name: nginx:1.28-alpine
-    entrypoint: [""]
-  script:
-    - echo "127.0.0.1 backend" >> /etc/hosts
-    - cp frontend/nginx/default.conf /etc/nginx/conf.d/default.conf
-    - nginx -t
+variables:
+  BACKEND_IMAGE: $CI_REGISTRY_IMAGE/backend
+  FRONTEND_IMAGE: $CI_REGISTRY_IMAGE/frontend
+  BUILDKIT_HOST: tcp://buildkitd.ci.svc.cluster.local:1234
+  DOCKER_IMAGE: docker:28-cli
+  HELM_IMAGE: alpine/helm:4.3.3
+  FRONTEND_DIST_DIR: dist
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
+  RELEASE_NAME: java-app
+  K8S_NAMESPACE: java-app
+
+default:
+  tags: [k8s-kind]
+  interruptible: true
+
+.backend_rules:
   rules:
-    - changes: [frontend/nginx/**/*]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables: { IMAGE_TAG: $CI_COMMIT_SHORT_SHA }
+    - changes:
+        paths: ["back-end/**/*"]
+        compare_to: refs/heads/main
+      variables: { IMAGE_TAG: "$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA" }
 
-# ─────────────── BUILDCACHE ───────────────
-.docker-build:
+.frontend_rules:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables: { IMAGE_TAG: $CI_COMMIT_SHORT_SHA }
+    - changes:
+        paths: ["front-end/**/*"]
+        compare_to: refs/heads/main
+      variables: { IMAGE_TAG: "$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA" }
+
+# ---------- compile ----------
+compile:backend:
+  stage: compile
+  extends: .backend_rules
+  image: maven:3.9-eclipse-temurin-21
+  cache:
+    key:
+      files: [back-end/pom.xml]
+    paths: [.m2/repository]
+  script:
+    - mvn -B -ntp -f back-end/pom.xml clean package
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - back-end/target/*.jar
+    reports:
+      junit: back-end/target/surefire-reports/TEST-*.xml
+
+compile:frontend:
+  stage: compile
+  extends: .frontend_rules
+  image: node:22-alpine
+  cache:
+    key:
+      files: [front-end/package-lock.json]
+    paths: [.npm]
+  script:
+    - npm --prefix front-end ci
+    - npm --prefix front-end run build
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - front-end/$FRONTEND_DIST_DIR/
+
+# ---------- build ---------
+.buildx:
   stage: build
-  image: docker:28
-  services:
-    - docker:28-dind
-  variables:
-    DOCKER_TLS_CERTDIR: "/certs"
+  image:
+    name: $DOCKER_IMAGE
+    entrypoint: [""]
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - docker context create ci-context
-    - docker buildx create --name ci-builder --driver docker-container --use ci-context
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker buildx create --name kind-buildkit --driver remote "$BUILDKIT_HOST" --use
+
+build:backend:
+  extends: [.buildx, .backend_rules]
+  needs: [compile:backend]
   script:
     - >
-      docker buildx build
-      --cache-from type=registry,ref=$IMAGE:buildcache
-      --cache-to type=registry,ref=$IMAGE:buildcache,mode=max
-      --tag $IMAGE:$CI_COMMIT_SHORT_SHA
+      docker buildx build back-end
+      --file deploy/docker/backend.Dockerfile
+      --tag "$BACKEND_IMAGE:$IMAGE_TAG"
+      --cache-from "type=registry,ref=$BACKEND_IMAGE:buildcache"
+      --cache-to "type=registry,ref=$BACKEND_IMAGE:buildcache,mode=max"
       --push
-      $CONTEXT
 
-build-backend:
-  extends: .docker-build
-  variables:
-    IMAGE: $CI_REGISTRY_IMAGE/backend
-    CONTEXT: backend
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: [backend/**/*]
+build:frontend:
+  extends: [.buildx, .frontend_rules]
+  needs: [compile:frontend]
+  script:
+    - >
+      docker buildx build front-end
+      --file deploy/docker/frontend.Dockerfile
+      --build-arg "DIST_DIR=$FRONTEND_DIST_DIR"
+      --tag "$FRONTEND_IMAGE:$IMAGE_TAG"
+      --cache-from "type=registry,ref=$FRONTEND_IMAGE:buildcache"
+      --cache-to "type=registry,ref=$FRONTEND_IMAGE:buildcache,mode=max"
+      --push
 
-build-frontend:
-  extends: .docker-build
-  variables:
-    IMAGE: $CI_REGISTRY_IMAGE/frontend
-    CONTEXT: frontend
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: [frontend/**/*]
-
-# ─────────────── FRONTEND ───────────────
-frontend-lint:
-  stage: lint
-  image: node:22-alpine
-  cache:
-    key:
-      files: [frontend/package-lock.json]
-    paths: [frontend/.npm/]
-  before_script:
-    - cd frontend
-    - npm ci --cache .npm --prefer-offline
-  script:
-    - npm run lint
-  rules:
-    - changes: [frontend/**/*]
-
-frontend-test:
-  stage: test
-  image: node:22-alpine
-  cache:
-    key:
-      files: [frontend/package-lock.json]
-    paths: [frontend/.npm/]
-    policy: pull
-  before_script:
-    - cd frontend
-    - npm ci --cache .npm --prefer-offline
-  script:
-    - npm run test --if-present -- --watchAll=false
-  rules:
-    - changes: [frontend/**/*]
-
-# ─────────────── BACKEND ───────────────
-backend-test:
-  stage: test
-  image: eclipse-temurin:21-jdk
-  services:
-    - name: postgres:17-alpine
-      variables:
-        POSTGRES_DB: app
-        POSTGRES_USER: app
-        POSTGRES_PASSWORD: ci_test
-    - name: redis:7-alpine
-      command: ["redis-server", "--requirepass", "ci_test"]
-  variables:
-    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-    GRADLE_OPTS: "-Dorg.gradle.daemon=false"
-    POSTGRES_HOST: postgres
-    POSTGRES_PORT: "5432"
-    POSTGRES_DB: app
-    POSTGRES_USER: app
-    POSTGRES_PASSWORD: ci_test
-    REDIS_HOST: redis
-    REDIS_PORT: "6379"
-    REDIS_PASSWORD: ""
-    SERVER_PORT: "8080"
-    FLUENTD_ENABLED: "false"
-    FLUENTD_HOST: localhost
-    FLUENTD_PORT: "24224"
-    DEBUG: "false"
-  cache:
-    key:
-      files: [backend/build.gradle.kts, backend/gradle/wrapper/gradle-wrapper.properties]
-    paths: [.gradle/caches/, .gradle/wrapper/]
-  script:
-    - cd backend
-    - ./gradlew check
-  artifacts:
-    when: always
-    reports:
-      junit: backend/build/test-results/test/**/TEST-*.xml
-  rules:
-    - changes: [backend/**/*]
-# ─────────────── RELEASE ───────────────
-release-images:
-  stage: release
-  extends: .docker-build
-  script:
-    - |
-      for svc in backend frontend; do
-        docker buildx imagetools create \
-          --tag "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_TAG" \
-          "$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA"
-      done
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-# ─────────────── SMOKE TEST ───────────────
-smoke-test:
-  stage: verify
-  image:
-    name: curlimages/curl:8.11.1
-    entrypoint: [""]
-  variables:
-    FF_NETWORK_PER_BUILD: "true"
-    CI_DEBUG_SERVICES: "true"
-  services:
-    - name: postgres:17-alpine
-      variables:
-        POSTGRES_DB: app
-        POSTGRES_USER: app
-        POSTGRES_PASSWORD: ci_smoke
-    - name: redis:7-alpine
-    - name: $CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA
-      alias: backend
-      variables:
-        POSTGRES_HOST: postgres
-        POSTGRES_PORT: "5432"
-        POSTGRES_DB: app
-        POSTGRES_USER: app
-        POSTGRES_PASSWORD: ci_smoke
-        REDIS_HOST: redis
-        REDIS_PORT: "6379"
-        REDIS_PASSWORD: ""
-        SERVER_PORT: "8080"
-        MANAGEMENT_SERVER_PORT: "8081"
-        FLUENTD_ENABLED: "false"
-        FLUENTD_HOST: localhost
-        FLUENTD_PORT: "24224"
-        DEBUG: "false"
-        SPRING_DATASOURCE_HIKARI_INITIALIZATIONFAILTIMEOUT: "60000"
-    - name: $CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA
-      alias: frontend
-  script:
-    - curl -fsS --retry 20 --retry-delay 3 --retry-all-errors http://backend:8081/manage/health
-    - curl -fsS -o /dev/null http://frontend/
-    - curl -fsS http://frontend/api/v1/posts
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-# ─────────────── DEPLOY ───────────────
-.deploy:
+# ---------- deploy ----------
+deploy:
   stage: deploy
-  tags: [deploy-wsl]
-  variables:
-    REGISTRY_IMAGE: $CI_REGISTRY_IMAGE
-  before_script:
-    - export ENV_FILE="/opt/javaapp/$CI_ENVIRONMENT_NAME/.env"
-    - export COMPOSE="docker compose -p javaapp-$CI_ENVIRONMENT_NAME -f deploy/compose.yml --env-file $ENV_FILE"
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-  script:
-    - echo "Deploying $IMAGE_TAG to $CI_ENVIRONMENT_NAME"
-    - $COMPOSE pull --quiet
-    - $COMPOSE up -d --wait --wait-timeout 180
-    - curl -fsS -o /dev/null "$CI_ENVIRONMENT_URL/api/v1/posts"
-    - $COMPOSE ps
-  after_script:
-    - docker logout "$CI_REGISTRY"
-
-deploy-staging:
-  extends: .deploy
-  variables:
-    IMAGE_TAG: $CI_COMMIT_SHORT_SHA
-  environment:
-    name: staging
-    url: http://localhost:8080
-  resource_group: staging
+  image:
+    name: $HELM_IMAGE
+    entrypoint: [""]
+  needs: [build:backend, build:frontend]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-deploy-production:
-  extends: .deploy
   variables:
-    IMAGE_TAG: $CI_COMMIT_TAG
+    KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: ci-deployer
+  resource_group: production
   environment:
     name: production
-    url: http://localhost
-  resource_group: production
-  needs: [release-images]
-  rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-      when: manual
+    url: http://localhost:8080
+  script:
+    - helm lint deploy/helm/java-app
+    - >
+      helm upgrade --install "$RELEASE_NAME" deploy/helm/java-app
+      --namespace "$K8S_NAMESPACE"
+      --set-string backend.image.repository="$BACKEND_IMAGE"
+      --set-string backend.image.tag="$CI_COMMIT_SHORT_SHA"
+      --set-string frontend.image.repository="$FRONTEND_IMAGE"
+      --set-string frontend.image.tag="$CI_COMMIT_SHORT_SHA"
+      --set-string imagePullSecret.registry="$CI_REGISTRY"
+      --set-string imagePullSecret.username="$REGISTRY_PULL_USER"
+      --set-string imagePullSecret.password="$REGISTRY_PULL_PASSWORD"
+      --set-string postgresql.auth.password="$DB_PASSWORD"
+      --wait --timeout 10m
+      --rollback-on-failure
+      --history-max 10
+    - helm history "$RELEASE_NAME" --namespace "$K8S_NAMESPACE" --max 5

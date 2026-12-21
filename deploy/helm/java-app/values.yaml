@@ -1,0 +1,54 @@
+imagePullSecret:
+  create: true
+  registry: ""
+  username: ""
+  password: ""
+
+backend:
+  replicas: 2
+  image:
+    ref: ""
+    repository: ""
+    tag: ""
+  port: 8080
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  metrics:
+    enabled: true
+    path: /actuator/prometheus
+    applicationName: java-app-backend
+  extraEnv: {}
+
+frontend:
+  replicas: 2
+  image:
+    ref: ""
+    repository: ""
+    tag: ""
+  nodePort: 30080
+  apiLocation: /api/
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  auth:
+    database: app
+    username: app
+    password: ""
+  storage:
+    size: 2Gi
+    storageClassName: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  exporter:
+    enabled: true
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+
+serviceMonitor:
+  enabled: true
+  interval: 15s

@@ -1,0 +1,15 @@
+githubConfigUrl: https://github.com/OWNER/Java-app
+githubConfigSecret: arc-github-secret
+runnerScaleSetName: arc-java-app-deploy
+minRunners: 0
+maxRunners: 1
+template:
+  spec:
+    serviceAccountName: ci-deployer
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner:latest
+        command: ["/home/runner/run.sh"]
+        resources:
+          requests: { cpu: 100m, memory: 256Mi }
+          limits: { memory: 1Gi }

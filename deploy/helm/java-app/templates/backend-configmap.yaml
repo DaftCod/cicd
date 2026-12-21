@@ -1,0 +1,18 @@
+{{- $name := printf "%s-backend" .Release.Name }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "java-app.labels" . | nindent 4 }}
+data:
+  SPRING_APPLICATION_JSON: |
+    {
+      "management.endpoints.web.exposure.include": "health,info,prometheus",
+      "management.endpoint.health.probes.enabled": true,
+      "management.prometheus.metrics.export.enabled": true,
+      "management.metrics.distribution.percentiles-histogram.http.server.requests": true,
+      "management.metrics.distribution.slo.http.server.requests": "50ms,100ms,200ms,500ms,1s,2s",
+      "server.tomcat.mbeanregistry.enabled": true,
+      "server.shutdown": "graceful"
+    }

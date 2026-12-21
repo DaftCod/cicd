@@ -11,3 +11,5 @@ frontend/.npm/
 
 .idea/
 .DS_Store
+.kind-data/
+kind-logs/

@@ -1,0 +1,144 @@
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090
+  prometheusSpec:
+    retention: 7d
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { memory: 2Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 10Gi
+
+kubelet:
+  serviceMonitor:
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__]
+        action: drop
+        regex: container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)
+      - sourceLabels: [__name__]
+        action: drop
+        regex: container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)
+      - sourceLabels: [__name__]
+        action: drop
+        regex: container_memory_(mapped_file|swap)
+      - sourceLabels: [__name__]
+        action: drop
+        regex: container_(file_descriptors|tasks_state|threads_max)
+      - sourceLabels: [__name__]
+        action: drop
+        regex: container_spec.*
+      - sourceLabels: [id, pod]
+        action: drop
+        regex: ".+;"
+      - action: labeldrop
+        regex: name
+      - sourceLabels: [namespace, pod, container]
+        regex: "(.+);(.+);(.+)"
+        targetLabel: name
+        replacement: "$1/$2/$3"
+      - sourceLabels: [__name__, namespace, pod, container]
+        regex: "container_network_.+;(.+);(.+);(|POD)"
+        targetLabel: name
+        replacement: "$1/$2"
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+
+grafana:
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: NodePort
+    nodePort: 30300
+  persistence:
+    enabled: true
+    size: 2Gi
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki-gateway.monitoring.svc.cluster.local
+      jsonData:
+        maxLines: 2000
+  extraEmptyDirMounts:
+    - name: java-app-dashboards
+      mountPath: /var/lib/grafana/dashboards/java-app
+  extraInitContainers:
+    - name: download-java-app-dashboards
+      image: curlimages/curl:8.11.1
+      args:
+        - -fsSL
+        - --retry
+        - "5"
+        - -o
+        - /dashboards/jvm-micrometer.json
+        - https://grafana.com/api/dashboards/4701/revisions/10/download
+        - -o
+        - /dashboards/spring-throughput.json
+        - https://grafana.com/api/dashboards/5373/revisions/2/download
+        - -o
+        - /dashboards/postgresql-database.json
+        - https://grafana.com/api/dashboards/9628/revisions/8/download
+        - -o
+        - /dashboards/cadvisor-exporter.json
+        - https://grafana.com/api/dashboards/14282/revisions/1/download
+      volumeMounts:
+        - name: java-app-dashboards
+          mountPath: /dashboards
+    - name: fix-java-app-dashboards
+      image: busybox:1.37
+      command:
+        - sed
+        - -i
+        - -E
+        - -e
+        - 's/\$\{DS_PROM(ETHEUS)?\}/prometheus/g'
+        - -e
+        - 's/rate\((process_(resident|virtual)_memory_bytes\{[^}]*\})\[5m\]\)/\1/g'
+        - -e
+        - 's/jetty_threads_config_max/tomcat_threads_config_max_threads/g'
+        - /dashboards/jvm-micrometer.json
+        - /dashboards/spring-throughput.json
+        - /dashboards/postgresql-database.json
+        - /dashboards/cadvisor-exporter.json
+      volumeMounts:
+        - name: java-app-dashboards
+          mountPath: /dashboards
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: java-app
+          orgId: 1
+          folder: Java-app
+          type: file
+          disableDeletion: true
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/java-app

@@ -1,0 +1,39 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: java-app
+  namespace: monitoring
+spec:
+  groups:
+    - name: java-app
+      rules:
+        - alert: JavaAppBackendDown
+          expr: sum(up{application="java-app-backend"}) == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "Все реплики backend недоступны для Prometheus"
+        - alert: JavaAppHigh5xx
+          expr: |
+            sum(rate(http_server_requests_seconds_count{application="java-app-backend", status=~"5.."}[5m]))
+              /
+            sum(rate(http_server_requests_seconds_count{application="java-app-backend"}[5m])) > 0.05
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Backend: {{ $value | humanizePercentage }} ответов 5xx"
+        - alert: JavaAppHeapHigh
+          expr: |
+            sum by (instance) (jvm_memory_used_bytes{application="java-app-backend", area="heap"})
+              /
+            sum by (instance) (jvm_memory_max_bytes{application="java-app-backend", area="heap"}) > 0.9
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Heap {{ $labels.instance }} заполнен более чем на 90%"
+        - alert: JavaAppPostgresDown
+          expr: pg_up{release="java-app"} == 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "postgres-exporter не может подключиться к PostgreSQL"
