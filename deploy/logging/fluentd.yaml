@@ -264,6 +264,7 @@ data:
         user "#{ENV['ES_USER']}"
         password "#{ENV['ES_PASSWORD']}"
         suppress_type_name true
+        log_es_400_reason true
         logstash_format true
         logstash_prefix ${index_prefix}
         logstash_dateformat %Y.%m.%d

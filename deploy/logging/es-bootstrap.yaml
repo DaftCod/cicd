@@ -32,6 +32,7 @@ data:
           ],
           "properties": {
             "@timestamp":      { "type": "date" },
+            "kubernetes": { "properties": { "labels": { "type": "flattened" }, "namespace_labels": { "type": "flattened" } } },
             "level":           { "type": "keyword" },
             "logger":          { "type": "keyword" },
             "thread":          { "type": "keyword" },
@@ -58,6 +59,7 @@ data:
           ],
           "properties": {
             "@timestamp":             { "type": "date" },
+            "kubernetes": { "properties": { "labels": { "type": "flattened" }, "namespace_labels": { "type": "flattened" } } },
             "remote_addr":            { "type": "ip" },
             "method":                 { "type": "keyword" },
             "uri":                    { "type": "keyword", "ignore_above": 1024 },
@@ -92,6 +94,7 @@ data:
           ],
           "properties": {
             "@timestamp": { "type": "date" },
+            "kubernetes": { "properties": { "labels": { "type": "flattened" }, "namespace_labels": { "type": "flattened" } } },
             "log":        { "type": "text" },
             "stream":     { "type": "keyword" }
           }
