@@ -1,4 +1,3 @@
-# Контекст сборки: backend/ ; jar уже собран на стадии compile пайплайна (./gradlew bootJar → build/libs/*.jar)
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app app

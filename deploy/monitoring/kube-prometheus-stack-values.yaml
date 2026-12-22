@@ -23,6 +23,8 @@ prometheus:
     nodePort: 30090
   prometheusSpec:
     retention: 7d
+    scrapeInterval: 60s                # по умолчанию 30s; увеличен, чтобы снизить нагрузку на маленьком стенде
+    scrapeTimeout: 30s
     # подхватывать ServiceMonitor/PodMonitor/PrometheusRule из всех namespace, без метки release
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
@@ -78,6 +80,7 @@ kubelet:
         replacement: "$1/$2"
 
 alertmanager:
+  enabled: false                       # выключен, пока сервер работал на 2 CPU; правила алертов видны в Prometheus
   alertmanagerSpec:
     resources:
       requests: { cpu: 20m, memory: 64Mi }
@@ -101,65 +104,16 @@ grafana:
       url: http://loki-gateway.monitoring.svc.cluster.local
       jsonData:
         maxLines: 2000
-  # ---- Дашборды 4701, 5373, 9628, 14282 ----
-  # Init-контейнеры скачивают JSON с grafana.com и исправляют его через sed (без скриптов):
-  #   * ${DS_PROMETHEUS} / ${DS_PROM} → uid источника данных "prometheus";
-  #   * 9628: панель памяти считала rate() от gauge process_*_memory_bytes → значение берётся напрямую;
-  #   * 4701: jetty_threads_config_max → tomcat_threads_config_max_threads (приложение на Tomcat).
-  # Остальные «починки» делаются метками в Prometheus (ServiceMonitor и cAdvisor relabeling выше).
-  extraEmptyDirMounts:
-    - name: java-app-dashboards
-      mountPath: /var/lib/grafana/dashboards/java-app
-  extraInitContainers:
-    - name: download-java-app-dashboards
-      image: curlimages/curl:8.11.1
-      args:
-        - -fsSL
-        - --retry
-        - "5"
-        - -o
-        - /dashboards/jvm-micrometer.json
-        - https://grafana.com/api/dashboards/4701/revisions/10/download
-        - -o
-        - /dashboards/spring-throughput.json
-        - https://grafana.com/api/dashboards/5373/revisions/2/download
-        - -o
-        - /dashboards/postgresql-database.json
-        - https://grafana.com/api/dashboards/9628/revisions/8/download
-        - -o
-        - /dashboards/cadvisor-exporter.json
-        - https://grafana.com/api/dashboards/14282/revisions/1/download
-      volumeMounts:
-        - name: java-app-dashboards
-          mountPath: /dashboards
-    - name: fix-java-app-dashboards
-      image: busybox:1.37
-      command:
-        - sed
-        - -i
-        - -E
-        - -e
-        - 's/\$\{DS_PROM(ETHEUS)?\}/prometheus/g'
-        - -e
-        - 's/rate\((process_(resident|virtual)_memory_bytes\{[^}]*\})\[5m\]\)/\1/g'
-        - -e
-        - 's/jetty_threads_config_max/tomcat_threads_config_max_threads/g'
-        - /dashboards/jvm-micrometer.json
-        - /dashboards/spring-throughput.json
-        - /dashboards/postgresql-database.json
-        - /dashboards/cadvisor-exporter.json
-      volumeMounts:
-        - name: java-app-dashboards
-          mountPath: /dashboards
-  dashboardProviders:
-    dashboardproviders.yaml:
-      apiVersion: 1
-      providers:
-        - name: java-app
-          orgId: 1
-          folder: Java-app
-          type: file
-          disableDeletion: true
-          editable: true
-          options:
-            path: /var/lib/grafana/dashboards/java-app
+  # ---- Дашборды 4701, 5373, 9628, 14282: dashboards as code ----
+  # JSON дашбордов лежат в репозитории (deploy/monitoring/dashboards/*.json) уже исправленными,
+  # kustomize упаковывает их в ConfigMap с меткой grafana_dashboard=1, а sidecar Grafana
+  # (k8s-sidecar) находит такие ConfigMap и загружает дашборды в папку из аннотации grafana_folder.
+  # Ничего не скачивается при старте пода; правки видны в git diff.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true

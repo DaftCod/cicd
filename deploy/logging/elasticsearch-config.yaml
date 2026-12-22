@@ -1,0 +1,272 @@
+# Настройки Elasticsearch как ресурсы Kubernetes (оператор eck-custom-resources):
+#   ILM-политика logs-14d — индексы логов удаляются через 14 дней;
+#   шаблоны индексов java-app-*, nginx-*, k8s-containers-* — 0 реплик (одна нода → статус green),
+#   строки как keyword, типизированные поля, метки Kubernetes как flattened (нет конфликтов маппинга).
+# Применять до fluentd (см. kustomization.yaml), чтобы индексы сразу создавались по шаблонам.
+apiVersion: es.eck.github.com/v1alpha1
+kind: IndexLifecyclePolicy
+metadata:
+  name: logs-14d
+  namespace: logging
+spec:
+  targetInstance:
+    name: elasticsearch
+  body: |
+    {
+      "policy": {
+        "phases": {
+          "hot": {
+            "actions": {}
+          },
+          "delete": {
+            "min_age": "14d",
+            "actions": {
+              "delete": {}
+            }
+          }
+        }
+      }
+    }
+---
+apiVersion: es.eck.github.com/v1alpha1
+kind: IndexTemplate
+metadata:
+  name: java-app
+  namespace: logging
+spec:
+  targetInstance:
+    name: elasticsearch
+  body: |
+    {
+      "index_patterns": [
+        "java-app-*"
+      ],
+      "priority": 200,
+      "template": {
+        "settings": {
+          "number_of_replicas": 0,
+          "index.lifecycle.name": "logs-14d"
+        },
+        "mappings": {
+          "dynamic_templates": [
+            {
+              "strings_as_keyword": {
+                "match_mapping_type": "string",
+                "mapping": {
+                  "type": "keyword",
+                  "ignore_above": 1024
+                }
+              }
+            }
+          ],
+          "properties": {
+            "@timestamp": {
+              "type": "date"
+            },
+            "kubernetes": {
+              "properties": {
+                "labels": {
+                  "type": "flattened"
+                },
+                "namespace_labels": {
+                  "type": "flattened"
+                }
+              }
+            },
+            "level": {
+              "type": "keyword"
+            },
+            "logger": {
+              "type": "keyword"
+            },
+            "thread": {
+              "type": "keyword"
+            },
+            "app": {
+              "type": "keyword"
+            },
+            "exception_class": {
+              "type": "keyword"
+            },
+            "has_stacktrace": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "text",
+              "fields": {
+                "keyword": {
+                  "type": "keyword",
+                  "ignore_above": 512
+                }
+              }
+            },
+            "stream": {
+              "type": "keyword"
+            },
+            "log_type": {
+              "type": "keyword"
+            }
+          }
+        }
+      }
+    }
+---
+apiVersion: es.eck.github.com/v1alpha1
+kind: IndexTemplate
+metadata:
+  name: nginx
+  namespace: logging
+spec:
+  targetInstance:
+    name: elasticsearch
+  body: |
+    {
+      "index_patterns": [
+        "nginx-*"
+      ],
+      "priority": 200,
+      "template": {
+        "settings": {
+          "number_of_replicas": 0,
+          "index.lifecycle.name": "logs-14d"
+        },
+        "mappings": {
+          "dynamic_templates": [
+            {
+              "strings_as_keyword": {
+                "match_mapping_type": "string",
+                "mapping": {
+                  "type": "keyword",
+                  "ignore_above": 1024
+                }
+              }
+            }
+          ],
+          "properties": {
+            "@timestamp": {
+              "type": "date"
+            },
+            "kubernetes": {
+              "properties": {
+                "labels": {
+                  "type": "flattened"
+                },
+                "namespace_labels": {
+                  "type": "flattened"
+                }
+              }
+            },
+            "remote_addr": {
+              "type": "ip"
+            },
+            "method": {
+              "type": "keyword"
+            },
+            "uri": {
+              "type": "keyword",
+              "ignore_above": 1024
+            },
+            "protocol": {
+              "type": "keyword"
+            },
+            "status": {
+              "type": "integer"
+            },
+            "status_class": {
+              "type": "keyword"
+            },
+            "bytes_sent": {
+              "type": "long"
+            },
+            "request_time": {
+              "type": "float"
+            },
+            "upstream_response_time": {
+              "type": "float"
+            },
+            "upstream_status": {
+              "type": "keyword"
+            },
+            "upstream_addr": {
+              "type": "keyword"
+            },
+            "user_agent": {
+              "type": "keyword",
+              "ignore_above": 512
+            },
+            "referer": {
+              "type": "keyword",
+              "ignore_above": 1024
+            },
+            "host": {
+              "type": "keyword"
+            },
+            "level": {
+              "type": "keyword"
+            },
+            "log_kind": {
+              "type": "keyword"
+            },
+            "message": {
+              "type": "text"
+            }
+          }
+        }
+      }
+    }
+---
+apiVersion: es.eck.github.com/v1alpha1
+kind: IndexTemplate
+metadata:
+  name: k8s-containers
+  namespace: logging
+spec:
+  targetInstance:
+    name: elasticsearch
+  body: |
+    {
+      "index_patterns": [
+        "k8s-containers-*"
+      ],
+      "priority": 200,
+      "template": {
+        "settings": {
+          "number_of_replicas": 0,
+          "index.lifecycle.name": "logs-14d"
+        },
+        "mappings": {
+          "dynamic_templates": [
+            {
+              "strings_as_keyword": {
+                "match_mapping_type": "string",
+                "mapping": {
+                  "type": "keyword",
+                  "ignore_above": 1024
+                }
+              }
+            }
+          ],
+          "properties": {
+            "@timestamp": {
+              "type": "date"
+            },
+            "kubernetes": {
+              "properties": {
+                "labels": {
+                  "type": "flattened"
+                },
+                "namespace_labels": {
+                  "type": "flattened"
+                }
+              }
+            },
+            "log": {
+              "type": "text"
+            },
+            "stream": {
+              "type": "keyword"
+            }
+          }
+        }
+      }
+    }

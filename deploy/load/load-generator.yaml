@@ -1,0 +1,85 @@
+# Постоянная фоновая нагрузка на приложение, чтобы в Grafana и Kibana были данные за весь день.
+# Инструмент — Fortio (нагрузочный тестер проекта Istio): каждый контейнер с заданной частотой
+# бьёт в один адрес через frontend (nginx → backend), без скриптов и без curl.
+#   kubectl apply -f deploy/load/load-generator.yaml          — включить
+#   kubectl delete -f deploy/load/load-generator.yaml         — выключить
+#   kubectl -n java-app scale deploy/load-generator --replicas=0   — приостановить
+#
+# Контейнер         запрос                               частота        что видно
+#   pages           GET  /                               0.3 rps        nginx 2xx
+#   api-get         GET  /api/v1/posts                   0.5 rps        RPS/время ответа backend, Redis/PostgreSQL
+#   create-post     POST /api/v1/create-post                   ~1 в минуту    события FluentdUtils (layer/destination), INSERT
+#   static-404      GET  /static/js/missing.js           ~1 в минуту    nginx 404 + error log nginx
+#   api-404         GET  /api/v1/unknown                 ~1 в минуту    404 backend
+#   bad-request     POST /api/v1/create-post с битым JSON      ~1 в 2 минуты  400 + WARN в логе Spring
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: load-generator
+  namespace: java-app
+data:
+  # тело POST: поля совпадают с PostPojo приложения
+  post.json: |
+    {"title": "Нагрузочный пост", "content": "Создан генератором нагрузки load-generator"}
+  bad.json: |
+    {"broken"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+  namespace: java-app
+  labels: { app: load-generator }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: load-generator }
+  template:
+    metadata:
+      labels: { app: load-generator }
+    spec:
+      # общие параметры: 1 соединение, бесконечно (-t 0), без «догоняния» пропущенных запросов
+      containers:
+        - name: pages
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-qps", "0.3", "http://java-app-frontend/"]
+          resources: &res
+            requests: { cpu: 5m, memory: 16Mi }
+            limits: { memory: 48Mi }
+        - name: api-get
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-qps", "0.5", "http://java-app-frontend/api/v1/posts"]
+          resources: *res
+        - name: create-post
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-qps", "0.017", "-content-type", "application/json", "-payload-file", "/cfg/post.json",
+                 "http://java-app-frontend/api/v1/create-post"]
+          volumeMounts: [{ name: cfg, mountPath: /cfg }]
+          resources: *res
+        # ожидаемые ошибки: -allow-initial-errors (не останавливаться на прогреве), -log-errors=false (не шуметь в логе)
+        - name: static-404
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-allow-initial-errors", "-log-errors=false",
+                 "-qps", "0.017", "http://java-app-frontend/static/js/missing.js"]
+          resources: *res
+        - name: api-404
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-allow-initial-errors", "-log-errors=false",
+                 "-qps", "0.017", "http://java-app-frontend/api/v1/unknown"]
+          resources: *res
+        - name: bad-request
+          image: fortio/fortio:1.75.2
+          args: ["load", "-c", "1", "-t", "0", "-nocatchup", "-loglevel", "Warning",
+                 "-allow-initial-errors", "-log-errors=false",
+                 "-qps", "0.008", "-content-type", "application/json", "-payload-file", "/cfg/bad.json",
+                 "http://java-app-frontend/api/v1/create-post"]
+          volumeMounts: [{ name: cfg, mountPath: /cfg }]
+          resources: *res
+      volumes:
+        - name: cfg
+          configMap: { name: load-generator }

@@ -1,0 +1,1054 @@
+# Дашборд «Java-app: логи приложения» (индекс java-app-*): визуализации Lens, сохранённый поиск, дашборд.
+# Ресурсы применяет оператор eck-custom-resources (Kibana Saved Objects / Data Views API).
+# dependencies — оператор создаёт объект только после того, как в Kibana появятся объекты, на которые он ссылается.
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-levels
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: записи по уровням",
+        "description": "",
+        "visualizationType": "lnsXY",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "@timestamp",
+                      "dataType": "date",
+                      "operationType": "date_histogram",
+                      "sourceField": "@timestamp",
+                      "isBucketed": true,
+                      "scale": "interval",
+                      "params": {
+                        "interval": "auto",
+                        "includeEmptyRows": true,
+                        "dropPartials": false
+                      }
+                    },
+                    "c2": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    },
+                    "c3": {
+                      "label": "Уровень",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "level",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 6,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c3",
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "legend": {
+              "isVisible": true,
+              "position": "right"
+            },
+            "valueLabels": "hide",
+            "preferredSeriesType": "bar_stacked",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "seriesType": "bar_stacked",
+                "xAccessor": "c1",
+                "accessors": [
+                  "c2"
+                ],
+                "position": "top",
+                "showGridlines": false,
+                "splitAccessor": "c3"
+              }
+            ]
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-errors
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: ошибки (ERROR)",
+        "description": "",
+        "visualizationType": "lnsMetric",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Ошибок",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      },
+                      "filter": {
+                        "query": "level : \"ERROR\"",
+                        "language": "kuery"
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "layerId": "l1",
+            "layerType": "data",
+            "metricAccessor": "c1"
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-warns
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: предупреждения (WARN)",
+        "description": "",
+        "visualizationType": "lnsMetric",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Предупреждений",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      },
+                      "filter": {
+                        "query": "level : \"WARN\"",
+                        "language": "kuery"
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "layerId": "l1",
+            "layerType": "data",
+            "metricAccessor": "c1"
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-exceptions
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: топ исключений",
+        "description": "",
+        "visualizationType": "lnsXY",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Исключение",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "exception_class",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 10,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "legend": {
+              "isVisible": false,
+              "position": "right"
+            },
+            "valueLabels": "hide",
+            "preferredSeriesType": "bar_horizontal",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "seriesType": "bar_horizontal",
+                "xAccessor": "c1",
+                "accessors": [
+                  "c2"
+                ],
+                "position": "top",
+                "showGridlines": false
+              }
+            ]
+          },
+          "query": {
+            "query": "exception_class : *",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-loggers
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: логгеры с ошибками",
+        "description": "",
+        "visualizationType": "lnsDatatable",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Логгер",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "logger",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 15,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Ошибок",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "layerId": "l1",
+            "layerType": "data",
+            "columns": [
+              {
+                "columnId": "c1"
+              },
+              {
+                "columnId": "c2"
+              }
+            ]
+          },
+          "query": {
+            "query": "level : \"ERROR\"",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-pods
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: записи по подам",
+        "description": "",
+        "visualizationType": "lnsPie",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Под",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "kubernetes.pod_name",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 10,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "shape": "donut",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "primaryGroups": [
+                  "c1"
+                ],
+                "metrics": [
+                  "c2"
+                ],
+                "numberDisplay": "percent",
+                "categoryDisplay": "default",
+                "legendDisplay": "default",
+                "nestedLegend": false
+              }
+            ]
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-layers
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: события по слоям приложения (layer)",
+        "description": "",
+        "visualizationType": "lnsPie",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Слой",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "layer",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 8,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "shape": "donut",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "primaryGroups": [
+                  "c1"
+                ],
+                "metrics": [
+                  "c2"
+                ],
+                "numberDisplay": "percent",
+                "categoryDisplay": "default",
+                "legendDisplay": "default",
+                "nestedLegend": false
+              }
+            ]
+          },
+          "query": {
+            "query": "source : \"forward\"",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-destinations
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: события по направлениям (destination)",
+        "description": "",
+        "visualizationType": "lnsDatatable",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Destination",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "destination",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 15,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c3"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Уровень",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "level",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 5,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c3"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c3": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2",
+                    "c3"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "layerId": "l1",
+            "layerType": "data",
+            "columns": [
+              {
+                "columnId": "c1"
+              },
+              {
+                "columnId": "c2"
+              },
+              {
+                "columnId": "c3"
+              }
+            ]
+          },
+          "query": {
+            "query": "source : \"forward\"",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: java-sources
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: источники записей",
+        "description": "",
+        "visualizationType": "lnsXY",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "@timestamp",
+                      "dataType": "date",
+                      "operationType": "date_histogram",
+                      "sourceField": "@timestamp",
+                      "isBucketed": true,
+                      "scale": "interval",
+                      "params": {
+                        "interval": "auto",
+                        "includeEmptyRows": true,
+                        "dropPartials": false
+                      }
+                    },
+                    "c2": {
+                      "label": "Количество",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    },
+                    "c3": {
+                      "label": "Источник",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "source",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 3,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c3",
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "legend": {
+              "isVisible": true,
+              "position": "right"
+            },
+            "valueLabels": "hide",
+            "preferredSeriesType": "bar_stacked",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "seriesType": "bar_stacked",
+                "xAccessor": "c1",
+                "accessors": [
+                  "c2"
+                ],
+                "position": "top",
+                "showGridlines": false,
+                "splitAccessor": "c3"
+              }
+            ]
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "java-app",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: SavedSearch
+metadata:
+  name: java-stacktraces
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: java-app }
+  body: |
+    {
+      "attributes": {
+        "title": "Java: ошибки и стек-трейсы",
+        "description": "",
+        "columns": [
+          "source",
+          "level",
+          "layer",
+          "destination",
+          "logger",
+          "message",
+          "obj"
+        ],
+        "sort": [
+          [
+            "@timestamp",
+            "desc"
+          ]
+        ],
+        "kibanaSavedObjectMeta": {
+          "searchSourceJSON": "{\"query\": {\"query\": \"level : \\\"ERROR\\\" or has_stacktrace : true\", \"language\": \"kuery\"}, \"filter\": [], \"indexRefName\": \"kibanaSavedObjectMeta.searchSourceJSON.index\"}"
+        }
+      },
+      "references": [
+        {
+          "name": "kibanaSavedObjectMeta.searchSourceJSON.index",
+          "type": "index-pattern",
+          "id": "java-app"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Dashboard
+metadata:
+  name: dash-java-app
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: lens, name: java-errors }
+    - { type: lens, name: java-warns }
+    - { type: lens, name: java-pods }
+    - { type: lens, name: java-levels }
+    - { type: lens, name: java-sources }
+    - { type: lens, name: java-layers }
+    - { type: lens, name: java-destinations }
+    - { type: lens, name: java-exceptions }
+    - { type: lens, name: java-loggers }
+    - { type: search, name: java-stacktraces }
+  body: |
+    {
+      "attributes": {
+        "title": "Java-app: логи приложения",
+        "description": "",
+        "panelsJSON": "[{\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 8, \"i\": \"p1\"}, \"panelIndex\": \"p1\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p1\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 8, \"i\": \"p2\"}, \"panelIndex\": \"p2\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p2\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 24, \"y\": 0, \"w\": 24, \"h\": 8, \"i\": \"p3\"}, \"panelIndex\": \"p3\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p3\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 8, \"w\": 32, \"h\": 12, \"i\": \"p4\"}, \"panelIndex\": \"p4\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p4\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 32, \"y\": 8, \"w\": 16, \"h\": 12, \"i\": \"p5\"}, \"panelIndex\": \"p5\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p5\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 20, \"w\": 16, \"h\": 14, \"i\": \"p6\"}, \"panelIndex\": \"p6\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p6\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 16, \"y\": 20, \"w\": 32, \"h\": 14, \"i\": \"p7\"}, \"panelIndex\": \"p7\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p7\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 34, \"w\": 24, \"h\": 14, \"i\": \"p8\"}, \"panelIndex\": \"p8\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p8\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 24, \"y\": 34, \"w\": 24, \"h\": 14, \"i\": \"p9\"}, \"panelIndex\": \"p9\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p9\"}, {\"version\": \"8.8.0\", \"type\": \"search\", \"gridData\": {\"x\": 0, \"y\": 48, \"w\": 48, \"h\": 16, \"i\": \"p10\"}, \"panelIndex\": \"p10\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p10\"}]",
+        "optionsJSON": "{\"useMargins\": true, \"syncColors\": false, \"syncCursor\": true, \"syncTooltips\": false, \"hidePanelTitles\": false}",
+        "timeRestore": true,
+        "timeFrom": "now-24h",
+        "timeTo": "now",
+        "refreshInterval": {
+          "pause": false,
+          "value": 30000
+        },
+        "kibanaSavedObjectMeta": {
+          "searchSourceJSON": "{\"query\": {\"query\": \"\", \"language\": \"kuery\"}, \"filter\": []}"
+        }
+      },
+      "references": [
+        {
+          "name": "p1:panel_p1",
+          "type": "lens",
+          "id": "java-errors"
+        },
+        {
+          "name": "p2:panel_p2",
+          "type": "lens",
+          "id": "java-warns"
+        },
+        {
+          "name": "p3:panel_p3",
+          "type": "lens",
+          "id": "java-pods"
+        },
+        {
+          "name": "p4:panel_p4",
+          "type": "lens",
+          "id": "java-levels"
+        },
+        {
+          "name": "p5:panel_p5",
+          "type": "lens",
+          "id": "java-sources"
+        },
+        {
+          "name": "p6:panel_p6",
+          "type": "lens",
+          "id": "java-layers"
+        },
+        {
+          "name": "p7:panel_p7",
+          "type": "lens",
+          "id": "java-destinations"
+        },
+        {
+          "name": "p8:panel_p8",
+          "type": "lens",
+          "id": "java-exceptions"
+        },
+        {
+          "name": "p9:panel_p9",
+          "type": "lens",
+          "id": "java-loggers"
+        },
+        {
+          "name": "p10:panel_p10",
+          "type": "search",
+          "id": "java-stacktraces"
+        }
+      ]
+    }

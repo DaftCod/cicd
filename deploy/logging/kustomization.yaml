@@ -1,0 +1,14 @@
+# Elasticsearch, Kibana и их настройка одной командой (после установки операторов ECK и eck-custom-resources):
+#   kubectl apply -k deploy/logging
+# fluentd применяется отдельно, после того как шаблоны индексов созданы:
+#   kubectl apply -f deploy/logging/fluentd.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - eck.yaml                    # Elasticsearch + Kibana (оператор ECK)
+  - instances.yaml              # куда применять настройки (оператор eck-custom-resources)
+  - elasticsearch-config.yaml   # ILM-политика и шаблоны индексов
+  - kibana/data-views.yaml      # data views java-app-*, nginx-*, k8s-containers-*
+  - kibana/dashboard-java-app.yaml
+  - kibana/dashboard-nginx.yaml
+  - kibana/dashboard-k8s.yaml

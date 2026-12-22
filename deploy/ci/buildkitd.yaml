@@ -1,5 +1,3 @@
-# Общий сервис сборки образов для GitLab Runner и GitHub ARC.
-# Rootless BuildKit: джобам не нужны privileged-поды и docker-in-docker.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

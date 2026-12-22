@@ -1,0 +1,26 @@
+# Дашборды Grafana как код: kubectl apply --server-side -k deploy/monitoring/dashboards
+# (--server-side — JSON дашбордов больше лимита аннотации last-applied-configuration в 256 КБ).
+#
+# Исходники с grafana.com, исправления внесены в сами файлы (см. git log):
+#   jvm-micrometer.json       4701 rev10  ${DS_PROMETHEUS} → prometheus; jetty_threads_config_max → tomcat_threads_config_max_threads
+#   spring-throughput.json    5373 rev2   ${DS_PROM} → prometheus
+#   postgresql-database.json  9628 rev8   ${DS_PROMETHEUS} → prometheus; rate() от gauge process_*_memory_bytes → значение
+#   cadvisor-exporter.json    14282 rev1  ${DS_PROMETHEUS} → prometheus (метка name — relabeling в kube-prometheus-stack-values.yaml)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Java-app
+configMapGenerator:
+  - name: dashboard-jvm-micrometer
+    files: [jvm-micrometer.json]
+  - name: dashboard-spring-throughput
+    files: [spring-throughput.json]
+  - name: dashboard-postgresql-database
+    files: [postgresql-database.json]
+  - name: dashboard-cadvisor-exporter
+    files: [cadvisor-exporter.json]

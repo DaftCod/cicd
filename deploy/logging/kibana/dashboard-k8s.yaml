@@ -1,0 +1,446 @@
+# Дашборд «Кластер: логи контейнеров» (индекс k8s-containers-*): визуализации Lens, сохранённый поиск, дашборд.
+# Ресурсы применяет оператор eck-custom-resources (Kibana Saved Objects / Data Views API).
+# dependencies — оператор создаёт объект только после того, как в Kibana появятся объекты, на которые он ссылается.
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: k8s-namespaces
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: k8s-containers }
+  body: |
+    {
+      "attributes": {
+        "title": "Кластер: объём логов по namespace",
+        "description": "",
+        "visualizationType": "lnsXY",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "@timestamp",
+                      "dataType": "date",
+                      "operationType": "date_histogram",
+                      "sourceField": "@timestamp",
+                      "isBucketed": true,
+                      "scale": "interval",
+                      "params": {
+                        "interval": "auto",
+                        "includeEmptyRows": true,
+                        "dropPartials": false
+                      }
+                    },
+                    "c2": {
+                      "label": "Записей",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    },
+                    "c3": {
+                      "label": "Namespace",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "kubernetes.namespace_name",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 10,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c3",
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "legend": {
+              "isVisible": true,
+              "position": "right"
+            },
+            "valueLabels": "hide",
+            "preferredSeriesType": "bar_stacked",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "seriesType": "bar_stacked",
+                "xAccessor": "c1",
+                "accessors": [
+                  "c2"
+                ],
+                "position": "top",
+                "showGridlines": false,
+                "splitAccessor": "c3"
+              }
+            ]
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "k8s-containers",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: k8s-noisy-pods
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: k8s-containers }
+  body: |
+    {
+      "attributes": {
+        "title": "Кластер: самые «шумные» поды",
+        "description": "",
+        "visualizationType": "lnsDatatable",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Под",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "kubernetes.pod_name",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 15,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c3"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Namespace",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "kubernetes.namespace_name",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 1,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c3"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c3": {
+                      "label": "Записей",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2",
+                    "c3"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "layerId": "l1",
+            "layerType": "data",
+            "columns": [
+              {
+                "columnId": "c1"
+              },
+              {
+                "columnId": "c2"
+              },
+              {
+                "columnId": "c3"
+              }
+            ]
+          },
+          "query": {
+            "query": "",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "k8s-containers",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Lens
+metadata:
+  name: k8s-stderr
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: k8s-containers }
+  body: |
+    {
+      "attributes": {
+        "title": "Кластер: stderr по контейнерам",
+        "description": "",
+        "visualizationType": "lnsXY",
+        "state": {
+          "datasourceStates": {
+            "formBased": {
+              "layers": {
+                "l1": {
+                  "columns": {
+                    "c1": {
+                      "label": "Контейнер",
+                      "customLabel": true,
+                      "dataType": "string",
+                      "operationType": "terms",
+                      "sourceField": "kubernetes.container_name",
+                      "isBucketed": true,
+                      "scale": "ordinal",
+                      "params": {
+                        "size": 10,
+                        "orderBy": {
+                          "type": "column",
+                          "columnId": "c2"
+                        },
+                        "orderDirection": "desc",
+                        "otherBucket": false,
+                        "missingBucket": false,
+                        "parentFormat": {
+                          "id": "terms"
+                        }
+                      }
+                    },
+                    "c2": {
+                      "label": "Записей stderr",
+                      "customLabel": true,
+                      "dataType": "number",
+                      "operationType": "count",
+                      "isBucketed": false,
+                      "scale": "ratio",
+                      "sourceField": "___records___",
+                      "params": {
+                        "emptyAsNull": true
+                      }
+                    }
+                  },
+                  "columnOrder": [
+                    "c1",
+                    "c2"
+                  ],
+                  "incompleteColumns": {},
+                  "sampling": 1
+                }
+              }
+            }
+          },
+          "visualization": {
+            "legend": {
+              "isVisible": false,
+              "position": "right"
+            },
+            "valueLabels": "hide",
+            "preferredSeriesType": "bar_horizontal",
+            "layers": [
+              {
+                "layerId": "l1",
+                "layerType": "data",
+                "seriesType": "bar_horizontal",
+                "xAccessor": "c1",
+                "accessors": [
+                  "c2"
+                ],
+                "position": "top",
+                "showGridlines": false
+              }
+            ]
+          },
+          "query": {
+            "query": "stream : \"stderr\"",
+            "language": "kuery"
+          },
+          "filters": [],
+          "internalReferences": [],
+          "adHocDataViews": {}
+        }
+      },
+      "references": [
+        {
+          "type": "index-pattern",
+          "id": "k8s-containers",
+          "name": "indexpattern-datasource-layer-l1"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: SavedSearch
+metadata:
+  name: k8s-errors
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: index-pattern, name: k8s-containers }
+  body: |
+    {
+      "attributes": {
+        "title": "Кластер: error / exception / fatal",
+        "description": "",
+        "columns": [
+          "kubernetes.namespace_name",
+          "kubernetes.pod_name",
+          "log"
+        ],
+        "sort": [
+          [
+            "@timestamp",
+            "desc"
+          ]
+        ],
+        "kibanaSavedObjectMeta": {
+          "searchSourceJSON": "{\"query\": {\"query\": \"log : (error or exception or fatal)\", \"language\": \"kuery\"}, \"filter\": [], \"indexRefName\": \"kibanaSavedObjectMeta.searchSourceJSON.index\"}"
+        }
+      },
+      "references": [
+        {
+          "name": "kibanaSavedObjectMeta.searchSourceJSON.index",
+          "type": "index-pattern",
+          "id": "k8s-containers"
+        }
+      ]
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: Dashboard
+metadata:
+  name: dash-k8s
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  dependencies:
+    - { type: lens, name: k8s-namespaces }
+    - { type: lens, name: k8s-noisy-pods }
+    - { type: lens, name: k8s-stderr }
+    - { type: search, name: k8s-errors }
+  body: |
+    {
+      "attributes": {
+        "title": "Кластер: логи контейнеров",
+        "description": "",
+        "panelsJSON": "[{\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 0, \"w\": 48, \"h\": 12, \"i\": \"p1\"}, \"panelIndex\": \"p1\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p1\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 0, \"y\": 12, \"w\": 24, \"h\": 14, \"i\": \"p2\"}, \"panelIndex\": \"p2\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p2\"}, {\"version\": \"8.8.0\", \"type\": \"lens\", \"gridData\": {\"x\": 24, \"y\": 12, \"w\": 24, \"h\": 14, \"i\": \"p3\"}, \"panelIndex\": \"p3\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p3\"}, {\"version\": \"8.8.0\", \"type\": \"search\", \"gridData\": {\"x\": 0, \"y\": 26, \"w\": 48, \"h\": 16, \"i\": \"p4\"}, \"panelIndex\": \"p4\", \"embeddableConfig\": {\"enhancements\": {}}, \"panelRefName\": \"panel_p4\"}]",
+        "optionsJSON": "{\"useMargins\": true, \"syncColors\": false, \"syncCursor\": true, \"syncTooltips\": false, \"hidePanelTitles\": false}",
+        "timeRestore": true,
+        "timeFrom": "now-24h",
+        "timeTo": "now",
+        "refreshInterval": {
+          "pause": false,
+          "value": 30000
+        },
+        "kibanaSavedObjectMeta": {
+          "searchSourceJSON": "{\"query\": {\"query\": \"\", \"language\": \"kuery\"}, \"filter\": []}"
+        }
+      },
+      "references": [
+        {
+          "name": "p1:panel_p1",
+          "type": "lens",
+          "id": "k8s-namespaces"
+        },
+        {
+          "name": "p2:panel_p2",
+          "type": "lens",
+          "id": "k8s-noisy-pods"
+        },
+        {
+          "name": "p3:panel_p3",
+          "type": "lens",
+          "id": "k8s-stderr"
+        },
+        {
+          "name": "p4:panel_p4",
+          "type": "search",
+          "id": "k8s-errors"
+        }
+      ]
+    }

@@ -1,0 +1,47 @@
+# Data view (index pattern) для трёх индексов. ID = metadata.name — на него ссылаются визуализации.
+# Ресурсы применяет оператор eck-custom-resources (Kibana Saved Objects / Data Views API).
+# dependencies — оператор создаёт объект только после того, как в Kibana появятся объекты, на которые он ссылается.
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: DataView
+metadata:
+  name: java-app
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  body: |
+    {
+      "title": "java-app-*",
+      "name": "java-app",
+      "timeFieldName": "@timestamp"
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: DataView
+metadata:
+  name: nginx
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  body: |
+    {
+      "title": "nginx-*",
+      "name": "nginx",
+      "timeFieldName": "@timestamp"
+    }
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: DataView
+metadata:
+  name: k8s-containers
+  namespace: logging
+spec:
+  targetInstance:
+    name: kibana
+  body: |
+    {
+      "title": "k8s-containers-*",
+      "name": "k8s-containers",
+      "timeFieldName": "@timestamp"
+    }

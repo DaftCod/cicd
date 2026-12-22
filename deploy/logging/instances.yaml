@@ -1,0 +1,31 @@
+# Куда оператор eck-custom-resources применяет ресурсы (elasticsearch-config.yaml, kibana/*.yaml).
+# Адреса — сервисы, которые создал ECK; учётные данные и CA — секреты ECK в этом же namespace,
+# оператор читает их сам (в манифестах паролей нет).
+apiVersion: es.eck.github.com/v1alpha1
+kind: ElasticsearchInstance
+metadata:
+  name: elasticsearch
+  namespace: logging
+spec:
+  enabled: true
+  url: https://logs-es-http.logging.svc:9200
+  certificate:
+    secretName: logs-es-http-certs-public     # CA, которым ECK подписал сертификат Elasticsearch
+    certificateKey: ca.crt
+  authentication:
+    usernamePasswordSecret:
+      secretName: logs-es-elastic-user        # ключ elastic = пароль пользователя elastic
+      userName: elastic
+---
+apiVersion: kibana.eck.github.com/v1alpha1
+kind: KibanaInstance
+metadata:
+  name: kibana
+  namespace: logging
+spec:
+  enabled: true
+  url: http://logs-kb-http.logging.svc:5601   # TLS у Kibana выключен (eck.yaml), поэтому без certificate
+  authentication:
+    usernamePasswordSecret:
+      secretName: logs-es-elastic-user
+      userName: elastic

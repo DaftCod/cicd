@@ -1,5 +1,3 @@
-# Окружение для деплоя из GitHub Actions: отдельный namespace, чтобы релизы GitLab и GitHub
-# не перезаписывали друг друга. Раннер arc-java-app-deploy работает от SA ci/ci-deployer.
 apiVersion: v1
 kind: Namespace
 metadata:

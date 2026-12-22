@@ -1,6 +1,3 @@
-# Namespace для CI и приложения + сервисные аккаунты джобов.
-#   ci-builder  — сборка (прав в API нет совсем)
-#   ci-deployer — деплой Helm-ом, права только в namespace java-app
 apiVersion: v1
 kind: Namespace
 metadata:

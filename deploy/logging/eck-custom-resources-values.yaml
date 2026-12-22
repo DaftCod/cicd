@@ -1,0 +1,29 @@
+# Оператор eck-custom-resources: управляет шаблонами, ILM и объектами Kibana через CRD.
+#   helm repo add eck-custom-resources https://xco-sk.github.io/eck-custom-resources/
+#   helm upgrade --install eck-cr eck-custom-resources/eck-custom-resources-operator \
+#     -n elastic-system --version 0.7.4 -f deploy/logging/eck-custom-resources-values.yaml
+# Цели задаются ресурсами ElasticsearchInstance / KibanaInstance (instances.yaml) — у каждого
+# ресурса указан spec.targetInstance. Конфигурация «по умолчанию» ниже указывает на тот же кластер.
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
+elasticsearch:
+  enabled: true
+  url: https://logs-es-http.logging.svc:9200
+  certificate:
+    secretName: logs-es-http-certs-public
+    certificateKey: ca.crt
+  authentication:
+    usernamePasswordSecret:
+      secretName: logs-es-elastic-user
+      userName: elastic
+kibana:
+  enabled: true
+  url: http://logs-kb-http.logging.svc:5601
+  certificate:
+    secretName: logs-es-http-certs-public   # поле обязательно в шаблоне чарта; для http:// не используется
+    certificateKey: ca.crt
+  authentication:
+    usernamePasswordSecret:
+      secretName: logs-es-elastic-user
+      userName: elastic
